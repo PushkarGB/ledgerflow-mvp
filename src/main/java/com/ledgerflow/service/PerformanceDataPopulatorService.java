@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.Random;
@@ -37,29 +38,31 @@ public class PerformanceDataPopulatorService {
     public void populatePerformanceData(int totalTransactions) {
         log.info("Starting population of {} synthetic transactions...", totalTransactions);
         
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+
         // Create a set of test accounts to transfer between
         Customer testCustomer = new Customer();
-        testCustomer.setFullName("Perf Test Customer");
-        testCustomer.setEmail("perf.test@ledgerflow.ai");
+        testCustomer.setFullName("Perf Test Customer " + suffix);
+        testCustomer.setEmail("perf.test." + suffix + "@ledgerflow.ai");
         customerRepository.save(testCustomer);
 
         Account accA = new Account();
         accA.setCustomer(testCustomer);
-        accA.setAccountNumber("PERF-ACC-A");
+        accA.setAccountNumber("PERF-ACC-A-" + suffix);
         accA.setBalance(new BigDecimal("1000000.00"));
         accA.setCurrency("INR");
         accountRepository.save(accA);
 
         Account accB = new Account();
         accB.setCustomer(testCustomer);
-        accB.setAccountNumber("PERF-ACC-B");
+        accB.setAccountNumber("PERF-ACC-B-" + suffix);
         accB.setBalance(new BigDecimal("1000000.00"));
         accB.setCurrency("INR");
         accountRepository.save(accB);
 
         Random random = new Random();
         for (int i = 0; i < totalTransactions; i++) {
-            BigDecimal amount = BigDecimal.valueOf(1.0 + (100.0 * random.nextDouble())).setScale(2, BigDecimal.ROUND_HALF_UP);
+            BigDecimal amount = BigDecimal.valueOf(1.0 + (100.0 * random.nextDouble())).setScale(2, RoundingMode.HALF_UP);
             
             Transaction tx = new Transaction();
             tx.setReferenceId("PERF-TX-" + i + "-" + UUID.randomUUID());
