@@ -130,14 +130,14 @@ CREATE TABLE IF NOT EXISTS ledger_entries
 );
 
 -- Performance Indexes
-CREATE INDEX idx_accounts_customer_id ON accounts (customer_id);
+CREATE INDEX IF NOT EXISTS idx_accounts_customer_id ON accounts (customer_id);
 
-CREATE INDEX idx_idempotency_key_lookup ON idempotency_keys (idempotency_key);
+CREATE INDEX IF NOT EXISTS idx_idempotency_key_lookup ON idempotency_keys (idempotency_key);
 
-CREATE INDEX idx_tx_source_account ON transactions (source_account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tx_source_account ON transactions (source_account_id, created_at DESC);
 
-CREATE INDEX idx_tx_dest_account ON transactions (destination_account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tx_dest_account ON transactions (destination_account_id, created_at DESC);
 
-CREATE INDEX idx_ledger_account_created ON ledger_entries (account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ledger_account_created ON ledger_entries (account_id, created_at DESC);
 
-CREATE INDEX idx_ledger_transaction_id ON ledger_entries (transaction_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_transaction_id ON ledger_entries (transaction_id);
