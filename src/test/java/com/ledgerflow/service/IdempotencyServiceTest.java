@@ -55,7 +55,7 @@ class IdempotencyServiceTest {
                 .build();
 
         when(idempotencyKeyRepository.findByIdempotencyKey(keyValue)).thenReturn(Optional.empty());
-        when(idempotencyKeyRepository.save(any(IdempotencyKey.class))).thenReturn(savedKey);
+        when(idempotencyKeyRepository.saveAndFlush(any(IdempotencyKey.class))).thenReturn(savedKey);
 
         IdempotencyKey result = idempotencyService.acquireKey(keyValue, requestHash);
 
@@ -144,7 +144,7 @@ class IdempotencyServiceTest {
     @DisplayName("acquireKey: throws DuplicateIdempotencyException on concurrent insert race condition")
     void acquireKey_ConcurrentInsert_ThrowsException() {
         when(idempotencyKeyRepository.findByIdempotencyKey(keyValue)).thenReturn(Optional.empty());
-        when(idempotencyKeyRepository.save(any(IdempotencyKey.class)))
+        when(idempotencyKeyRepository.saveAndFlush(any(IdempotencyKey.class)))
                 .thenThrow(new DataIntegrityViolationException("unique constraint"));
 
         assertThatThrownBy(() -> idempotencyService.acquireKey(keyValue, requestHash))

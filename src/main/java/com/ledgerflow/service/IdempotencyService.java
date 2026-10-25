@@ -98,7 +98,9 @@ public class IdempotencyService {
 
         try {
             log.info("Acquired new idempotency key: key={}, hash={}", keyValue, requestHash);
-            return idempotencyKeyRepository.save(key);
+            // Flush immediately so a concurrent unique-index collision is raised here
+            // (inside this REQUIRES_NEW transaction) rather than at commit time.
+            return idempotencyKeyRepository.saveAndFlush(key);
         } catch (DataIntegrityViolationException e) {
             // Concurrent request with same key created in another transaction
             throw new DuplicateIdempotencyException(keyValue,
@@ -158,7 +160,7 @@ public class IdempotencyService {
 
         log.info("Creating idempotency key record: key={}, hash={}", keyValue, requestHash);
         try {
-            return idempotencyKeyRepository.save(key);
+            return idempotencyKeyRepository.saveAndFlush(key);
         } catch (DataIntegrityViolationException e) {
             throw new DuplicateIdempotencyException(keyValue,
                     "Request is currently being processed. Please wait and retry.");
