@@ -107,6 +107,20 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles bad request / invalid argument errors.
+     * Returns HTTP 400 Bad Request with RFC 7807 body.
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Bad Request");
+        problem.setType(URI.create("https://ledgerflow.com/errors/bad-request"));
+        problem.setProperty("timestamp", Instant.now());
+        return problem;
+    }
+
+    /**
      * Catch-all handler for unexpected exceptions.
      * Returns HTTP 500 without leaking internal details.
      */
