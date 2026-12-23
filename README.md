@@ -3,10 +3,14 @@
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://www.oracle.com/java/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.0-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue.svg)](https://www.postgresql.org/)
-[![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)](LICENSE)
-[![Build Status](https://img.shields.io/badge/Build-Passing%20(68%2F68%20tests)-success.svg)]()
 
-> A production-grade financial ledger engine built on **Spring Boot 4.1** and **PostgreSQL 16**, modeling core DBMS principles: ACID transaction atomicity, double-entry bookkeeping, deterministic deadlock-free locking, idempotency with cryptographic request fingerprinting, immutable audit trails, and automated continuous reconciliation.
+> A transaction-safe financial ledger **MVP** built with Java 17, Spring Boot 4.1 and PostgreSQL 16. It demonstrates atomic double-entry transfers, deterministic row locking, request idempotency, statements and reconciliation.
+
+**Status:** Working backend prototype; not a production banking system.
+
+**Start here:** [TransferService](src/main/java/com/ledgerflow/service/TransferService.java) · [IdempotencyService](src/main/java/com/ledgerflow/service/IdempotencyService.java) · [Integration tests](src/test/java/com/ledgerflow/integration).
+
+The transfer and idempotency receipt completion are separate steps in the current implementation. Crash recovery across that boundary, stronger database-level immutability and production authentication/authorization remain future hardening work. The reset and stress-test endpoints are for local demonstration only.
 
 ---
 
@@ -19,7 +23,7 @@
   - [Fund Transfers (Atomic & Idempotent)](#1-fund-transfers)
   - [Account Management](#2-account-management)
   - [Customer Management](#3-customer-management)
-  - [Historical Statements & Audit Trail](#4-historical-statements)
+  - [Historical Statements & Audit Trail](#4-historical-statements--audit-trail)
   - [Automated Reconciliation](#5-automated-reconciliation)
   - [System Admin & Concurrency Lab](#6-system-admin--concurrency-lab)
 - [Getting Started](#getting-started)
@@ -40,28 +44,28 @@ Every financial transaction strictly generates **two immutable ledger entries**:
 
 Enclosed within `@Transactional`, both balance updates and ledger entries commit as an atomic unit of work. If an account has insufficient balance or a database constraint fails, the entire transaction rolls back cleanly, leaving **zero orphan records**.
 
-### 2. Deadlock-Free Deterministic Lock Ordering
+### 2. Deterministic Lock Ordering
 When two threads execute simultaneous cross-transfers ($A \rightarrow B$ and $B \rightarrow A$), traditional systems deadlock because each holds one row lock and waits for the other.
 
 LedgerFlow prevents deadlocks using a **Deterministic Lock Ordering Algorithm**:
 $$\text{Lock 1} = \min(\text{accountA.id}, \text{accountB.id})$$
 $$\text{Lock 2} = \max(\text{accountA.id}, \text{accountB.id})$$
 
-Both accounts are acquired via pessimistic row locks (`SELECT ... FOR UPDATE`) in ascending UUID order, mathematically eliminating the circular wait condition.
+Both accounts are acquired via pessimistic row locks (`SELECT ... FOR UPDATE`) in ascending UUID order, avoiding circular wait for transfers that acquire these account locks in the same order.
 
-### 3. Idempotency & SHA-256 Tamper Protection
+### 3. Idempotency & SHA-256 Request Fingerprinting
 Network retries and accidental double-clicks are protected via client-supplied `Idempotency-Key` HTTP headers:
-1. **New Request:** Key recorded in state `IN_PROGRESS` alongside a SHA-256 hash of `(source, dest, amount)`. Transfer executes and returns `HTTP 201 Created` with header `X-Cache-Lookup: MISS`.
+1. **New Request:** Key recorded in state `IN_PROGRESS` alongside a SHA-256 hash of the serialized transfer request. Transfer executes and returns `HTTP 201 Created` with header `X-Cache-Lookup: MISS`.
 2. **Duplicate Replay:** Key found in state `COMPLETED` with matching payload hash. Returns cached receipt (`HTTP 200 OK`, `X-Cache-Lookup: HIT`) without debiting accounts again.
 3. **Payload Tampering:** Key matches an existing record, but payload hash differs. Immediately rejected with `HTTP 409 Conflict`.
 
-### 4. Append-Only Immutability
-In real financial institutions, ledger records are never modified or deleted (`UPDATE` and `DELETE` are disallowed). LedgerFlow enforces immutability at the JPA entity level using `updatable = false` on all `LedgerEntry` columns and `ON DELETE RESTRICT` foreign key constraints in PostgreSQL.
+### 4. Append-Only Ledger Model
+Normal transfer operations append debit and credit ledger entries. JPA column settings and foreign key constraints help protect ledger history, but this is not a database-enforced immutable audit log; the local demonstration reset deliberately removes records.
 
 ### 5. Automated Ledger Reconciliation
-Continuous mathematical parity is verified using a background aggregation query:
+The reconciliation endpoint checks accounting parity using an aggregation query:
 $$\sum \text{Credits} - \sum \text{Debits} = \text{Current Balance}$$
-If zero rows are returned by the reconciliation query, the ledger is in 100% mathematical parity.
+Zero mismatches indicates parity for the accounts and data checked by the query.
 
 ---
 
@@ -95,7 +99,7 @@ CUSTOMER (1) ──── (N) ACCOUNT (1) ──── (N) LEDGER_ENTRY
 * **Language:** Java 17 (LTS)
 * **Framework:** Spring Boot 4.1.0 (`spring-boot-starter-webmvc`, `spring-boot-starter-data-jpa`)
 * **Database:** PostgreSQL 16 Alpine
-* **ORM:** Hibernate 6.x / Spring Data JPA
+* **ORM:** Hibernate / Spring Data JPA
 * **Validation:** Jakarta Bean Validation (`spring-boot-starter-validation`)
 * **Utilities:** Project Lombok
 * **Testing:** JUnit 5, AssertJ, Mockito, Spring Test / MockMvc
@@ -288,7 +292,7 @@ The project includes unit, WebMvc mock, and multi-threaded integration tests run
 
 ## Performance Benchmarks (EXPLAIN ANALYZE)
 
-Evaluating statement query performance on **100,000 transactions (200,000 ledger entries)**:
+To examine statement-query performance on representative seeded data, use the following query. Compare the plans before and after indexing in your own local environment; elapsed time and buffer reads vary with dataset and hardware.
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)
@@ -298,8 +302,4 @@ ORDER BY created_at DESC
 LIMIT 20;
 ```
 
-| Metric | Without Composite Index | With B+Tree Index `(account_id, created_at DESC)` | Impact |
-|---|---|---|---|
-| **Query Plan** | `Seq Scan` $\rightarrow$ `Top-N heapsort` | `Index Scan` using `idx_ledger_account_created` | Direct index traversal |
-| **Execution Time** | **78.7 ms** | **0.4 ms** | **~200x Faster** |
-| **Buffer Reads** | **2,631 shared hits** | **4 shared hits** | **~650x I/O Reduction** |
+Compare sequential scans and sorts with index traversal using the composite `(account_id, created_at DESC)` index. Record the dataset, query plan, execution time and buffer reads when repeating the experiment.
